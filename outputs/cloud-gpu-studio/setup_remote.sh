@@ -43,8 +43,20 @@ if [ ! -e /workspace/comfy-env ]; then
     echo 'Local container storage is below 12 GB; Python environment is on /workspace.'
   fi
 fi
+# Keep the image's matched Torch/vision/audio builds while resolving ComfyUI
+# dependencies. For example, spandrel can otherwise pull a newer torchvision
+# that replaces Torch and its CUDA libraries before our CUDA selection below.
+/workspace/comfy-env/bin/python - <<'PY' > /workspace/bootstrap/torch-constraints.txt
+from importlib.metadata import PackageNotFoundError, version
+for package in ('torch', 'torchvision', 'torchaudio'):
+    try:
+        print(f'{package}=={version(package)}')
+    except PackageNotFoundError:
+        pass
+PY
 /workspace/comfy-env/bin/python -m pip install --disable-pip-version-check \
-  --no-compile -r requirements.txt > /workspace/logs/install.log 2>&1 &
+  --no-compile -c /workspace/bootstrap/torch-constraints.txt \
+  -r requirements.txt > /workspace/logs/install.log 2>&1 &
 pip_pid=$!
 install_started=$(date +%s)
 (
@@ -69,7 +81,8 @@ driver_major=$(nvidia-smi --query-gpu=driver_version --format=csv,noheader | hea
 if [[ "$gpu_name" =~ (H200|B200|B300) ]]; then
   if [ "$driver_major" -ge 580 ]; then
     torch_cuda=$(/workspace/comfy-env/bin/python -c 'import torch; print(torch.version.cuda or "")')
-    if [[ "$torch_cuda" != 13.* ]]; then
+    torch_version=$(/workspace/comfy-env/bin/python -c 'import torch; print(torch.__version__.split("+")[0])')
+    if [[ "$torch_cuda" != 13.* || "$torch_version" != "2.9.1" ]]; then
       echo "Installing CUDA 13 PyTorch for $gpu_name; model download continues in parallel..."
       /workspace/comfy-env/bin/python -m pip install --no-cache-dir --upgrade \
         torch==2.9.1 torchvision==0.24.1 torchaudio==2.9.1 \
@@ -91,6 +104,29 @@ if [[ "$gpu_name" =~ (H200|B200|B300) ]]; then
   fi
 fi
 
+# Some CUDA13 images ship Torch without torchvision. The default PyPI wheel
+# selected by a transitive dependency can have the right version but the wrong
+# CUDA build, leaving torchvision::nms unavailable. Repair only this known lane.
+if /workspace/comfy-env/bin/python -c 'import torch; assert torch.__version__.split("+")[0] == "2.9.1" and torch.version.cuda.startswith("13.")' 2>/dev/null; then
+  if ! /workspace/comfy-env/bin/python -c 'import torchvision; import torch; assert hasattr(torch.ops.torchvision, "nms")' > /workspace/logs/torchvision-check.log 2>&1; then
+    echo 'Repairing torchvision for PyTorch 2.9.1 / CUDA 13...'
+    if ! /workspace/comfy-env/bin/python -m pip install --disable-pip-version-check \
+      --no-deps --force-reinstall torchvision==0.24.1 torchaudio==2.9.1 \
+      --index-url https://download.pytorch.org/whl/cu130 > /workspace/logs/torchvision-repair.log 2>&1; then
+      tail -80 /workspace/logs/torchvision-repair.log
+      exit 1
+    fi
+  fi
+fi
+/workspace/comfy-env/bin/python -c 'import torch, torchvision; assert hasattr(torch.ops.torchvision, "nms")'
+echo 'TORCHVISION_READY'
+
+if [ -f /workspace/bootstrap/h3_negative_compat.py ]; then
+  mkdir -p /workspace/ComfyUI/custom_nodes/cloud_h3_negative_compat
+  cp /workspace/bootstrap/h3_negative_compat.py \
+    /workspace/ComfyUI/custom_nodes/cloud_h3_negative_compat/__init__.py
+fi
+
 echo 'Waiting for model download and checksum verification...'
 wait "$download_pid"
 trap - EXIT
@@ -101,7 +137,7 @@ nohup /workspace/comfy-env/bin/python main.py --listen 127.0.0.1 --port 8188 \
   --disable-auto-launch > /workspace/logs/comfy.log 2>&1 < /dev/null &
 
 for attempt in $(seq 1 90); do
-  if curl -fsS --max-time 2 http://127.0.0.1:8188/system_stats > /dev/null; then
+  if curl -fs --max-time 2 http://127.0.0.1:8188/system_stats > /dev/null; then
     echo 'CLOUD_READY'
     exit 0
   fi

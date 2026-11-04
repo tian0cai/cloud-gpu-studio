@@ -4,7 +4,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from app_config import WORK, REF2VA_READY, FL2VA_READY, DEPLOYMENT_FILES, read, validate_local_pack
+from app_config import WORK, REF2VA_READY, FL2VA_READY, DEPLOYMENT_FILES, read, validate_local_pack, pika_files
 
 ACTIVE = WORK / 'active-provider.json'
 HERE = Path(__file__).resolve().parent
@@ -58,6 +58,8 @@ def prepare_mode(mode):
                  and (item['destination'].startswith('diffusion_models/')
                       or item['destination'].startswith('loras/'))]
         marker_path = FL2VA_READY
+    if read()['h3_sampling'] == 'pika-flex':
+        files.extend(pika_files(mode))
     if not files:
         raise RuntimeError('No files found for the selected H3 mode.')
     manifest_file = WORK / (mode + '-download.lock.json')

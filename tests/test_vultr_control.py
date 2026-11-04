@@ -15,7 +15,7 @@ class VultrTests(unittest.TestCase):
     def test_catalog_filters_gpu_disk_price_and_lists_regions(self):
         plans = [
             {'id': 'vcg-a100', 'gpu_type': 'A100', 'gpu_vram_gb': 80,
-             'disk': 200, 'hourly_cost': 2.5, 'locations': ['ewr', 'lax']},
+             'disk': 200, 'bandwidth': 5000, 'hourly_cost': 2.5, 'locations': ['ewr', 'lax']},
             {'id': 'vcg-small', 'gpu_type': 'A40', 'gpu_vram_gb': 48,
              'disk': 350, 'hourly_cost': 1, 'locations': ['ewr']},
             {'id': 'vcg-tight', 'gpu_type': 'H100', 'gpu_vram_gb': 80,
@@ -29,6 +29,10 @@ class VultrTests(unittest.TestCase):
             offers = vultr_control.eligible_offers(3.0)
         self.assertEqual([offer['id'] for offer in offers], ['vcg-a100@ewr', 'vcg-a100@lax'])
         self.assertEqual(offers[0]['location'], 'New Jersey')
+        self.assertIsNone(offers[0]['networkDownMbps'])
+        self.assertIsNone(offers[0]['networkUpMbps'])
+        self.assertEqual(offers[0]['transferGb'], 5000)
+        self.assertEqual(offers[0]['networkKind'], 'unavailable')
 
     def test_stale_selection_never_creates_machine(self):
         with patch.dict(os.environ, {'CLOUD_GPU_STUDIO_OFFER_ID': 'gone'}), \

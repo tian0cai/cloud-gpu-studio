@@ -2,6 +2,7 @@
 # Copyright (c) 2026 tian0cai
 
 import asyncio
+import copy
 import io
 import json
 import math
@@ -68,8 +69,13 @@ def qwen_graph(prompt, negative_prompt, seed, steps, width, height, uploaded=Non
         '8': node('SaveImage', images=['7', 0], filename_prefix='cloud-gpu-studio/qwen'),
     }
     if uploaded:
-        graph['9'] = node('LoadImage', image=uploaded)
-        graph['4']['inputs'].update({'images.image_1': ['9', 0], 'vae': ['3', 0]})
+        if isinstance(uploaded, str):
+            uploaded = [uploaded]
+        for index, filename in enumerate(uploaded, start=1):
+            image_node_id = str(8 + index)
+            graph[image_node_id] = node('LoadImage', image=filename)
+            graph['4']['inputs'][f'images.image_{index}'] = [image_node_id, 0]
+        graph['4']['inputs']['vae'] = ['3', 0]
         graph['6']['inputs']['latent_image'] = ['4', 2]
     return graph
 
@@ -93,7 +99,7 @@ def custom_checkpoint_graph(prompt, negative_prompt, seed, steps, width, height)
     }
 
 
-def h3_graph(prompt, seed, steps, width, height, frames, uploaded=None, lora_strength=0.0):
+def h3_graph(prompt, seed, steps, width, height, frames, uploaded=None, lora_strength=0.0, mode='fl2va'):
     files = model_files('h3')
     graph = {
         '1': node('UNETLoader', unet_name=files['unet'], weight_dtype='default'),
@@ -123,6 +129,16 @@ def h3_graph(prompt, seed, steps, width, height, frames, uploaded=None, lora_str
         graph['9']['inputs']['model'] = ['16', 0]
     settings_path = OVERRIDES.parent / 'app-settings.json'
     settings = json.loads(settings_path.read_text()) if settings_path.exists() else {}
+    if settings.get('h3_sampling') == 'pika-flex':
+        if lora_strength > 0:
+            raise ValueError('Pika H3 Flex 暂不支持叠加自定义 LoRA；请将 lora_strength 设为 0。')
+        graph['16'] = node('LoraLoaderModelOnly', model=['1', 0],
+                           lora_name=f'pika_h3_flex_{mode}_v1_bf16.safetensors',
+                           strength_model=1.0)
+        graph['7']['inputs']['model'] = ['16', 0]
+        graph['8'] = node('KSamplerSelect', sampler_name='lcm')
+        graph['9'] = node('ManualSigmas',
+                          sigmas='1.0, 0.972973, 0.923077, 0.8, 0.571429, 0.333333, 0.0')
     if settings.get('h3_attention') == 'sol-attn':
         model = graph['7']['inputs']['model']
         graph['17'] = node('BlockSparseAttention', model=model,
@@ -131,16 +147,20 @@ def h3_graph(prompt, seed, steps, width, height, frames, uploaded=None, lora_str
                            min_tokens=12288, extra_tokens=256,
                            sink_conditioning='exact_kv_and_rows', verbose=True)
         graph['7']['inputs']['model'] = ['17', 0]
-        graph['9']['inputs']['model'] = ['17', 0]
+        if graph['9']['class_type'] == 'BasicScheduler':
+            graph['9']['inputs']['model'] = ['17', 0]
     return graph
 
 
-def h3_reference_graph(prompt, seed, steps, width, height, frames, uploaded):
+def h3_reference_graph(prompt, seed, steps, width, height, frames, uploaded,
+                       negative_prompt='', negative_cfg=2.0):
     if not uploaded:
         raise ValueError('Ref2VA requires at least one reference image.')
     if len(uploaded) > 9:
         raise ValueError('Ref2VA accepts at most nine reference images.')
-    graph = h3_graph(prompt, seed, steps, width, height, frames)
+    graph = h3_graph(prompt, seed, steps, width, height, frames, mode='ref2va')
+    if negative_prompt.strip() and graph['9']['class_type'] == 'ManualSigmas':
+        raise ValueError('Pika H3 Flex 与实验性负面引导尚未联合验证；请清空 negative_prompt 或改用标准采样。')
     graph['1']['inputs']['unet_name'] = 'minimax_h3_ref2va_pruned_int8_convrot.safetensors'
     conditioning = graph['5']
     conditioning['class_type'] = 'MiniMaxH3ReferenceToVideo'
@@ -152,6 +172,24 @@ def h3_reference_graph(prompt, seed, steps, width, height, frames, uploaded):
         graph[key] = node('LoadImage', image=filename)
         conditioning['inputs'][f'ref_images.ref_image_{index}'] = [key, 0]
     graph['14']['inputs']['filename_prefix'] = 'cloud-gpu-studio/h3-ref2va'
+    if negative_prompt.strip():
+        if not math.isfinite(negative_cfg) or not 1.0 < negative_cfg <= 5.0:
+            raise ValueError('Ref2VA 负面引导 CFG 需要大于 1 且不超过 5；建议从 2 开始。')
+        # Both branches must encode the same reference presentation. A plain
+        # text-only negative loses the reference token layout and geometry.
+        graph['30'] = copy.deepcopy(graph['5'])
+        graph['30']['inputs']['prompt'] = negative_prompt
+        model = graph['7']['inputs']['model']
+        if '17' in graph:
+            # Sparse positive/negative branch composition still needs a
+            # Blackwell validation. Use the tested dense path for this option.
+            model = graph.pop('17')['inputs']['model']
+            print('Ref2VA experimental negative guidance uses dense attention; Sol-Attn is bypassed for this task.', flush=True)
+        graph['31'] = node('H3NegativeCompilerCompatibility',
+                           model=model, enabled=True)
+        graph['7'] = node('CFGGuider', model=['31', 0], positive=['5', 0],
+                          negative=['30', 0], cfg=negative_cfg)
+        graph['9']['inputs']['model'] = ['31', 0]
     return graph
 
 
@@ -179,10 +217,22 @@ class RemoteClient:
     def request(self, method, path, **kwargs):
         # GETs are safe to repeat while the desktop app reopens a dropped SSH
         # tunnel. Do not repeat POST /prompt here: that could create two jobs.
-        attempts = 6 if method.upper() == 'GET' else 1
+        is_history_poll = method.upper() == 'GET' and path.startswith('/history/')
+        is_cancel_request = method.upper() == 'POST' and path in ('/queue', '/interrupt')
+        # History is polled from the node's execution thread. Long retries here
+        # prevent ComfyUI from noticing a local cancel and block later prompts.
+        # Let the caller retry on the next poll instead of blocking this thread.
+        attempts = 1 if is_history_poll or is_cancel_request else (6 if method.upper() == 'GET' else 1)
         # Uploads can wait behind a busy cloud ComfyUI event loop. Keep the
         # longer read timeout limited to this repeatable endpoint.
-        timeout = (10, 300) if method.upper() == 'POST' and path == '/upload/image' else (10, 120)
+        if method.upper() == 'POST' and path == '/upload/image':
+            timeout = (10, 300)
+        elif is_history_poll:
+            timeout = (3, 8)
+        elif is_cancel_request:
+            timeout = (3, 5)
+        else:
+            timeout = (10, 120)
         for attempt in range(attempts):
             try:
                 response = self.session.request(method, ENDPOINT + path,
@@ -238,10 +288,25 @@ class RemoteClient:
                 try:
                     comfy.model_management.throw_exception_if_processing_interrupted()
                 except comfy.model_management.InterruptProcessingException:
-                    self.request('POST', '/queue', json={'delete': [prompt_id]})
-                    self.request('POST', '/interrupt', json={'prompt_id': prompt_id})
+                    # Local cancellation must release the ComfyUI execution
+                    # slot even if the cloud API has become unreachable.
+                    for path, payload in (
+                            ('/queue', {'delete': [prompt_id]}),
+                            ('/interrupt', {'prompt_id': prompt_id})):
+                        try:
+                            self.request('POST', path, json=payload)
+                        except Exception as error:
+                            print(f'Cloud cancellation request {path} failed: {error}', flush=True)
                     raise
-                history = self.request('GET', '/history/' + prompt_id).json().get(prompt_id)
+                try:
+                    history = self.request('GET', '/history/' + prompt_id).json().get(prompt_id)
+                except CloudConnectionError as error:
+                    # Recheck the local interrupt on the next iteration. A
+                    # transient tunnel loss should not strand the execution
+                    # thread or make the local cancel wait through long retries.
+                    print(f'Cloud history poll failed; will retry: {error}', flush=True)
+                    time.sleep(2)
+                    continue
                 if history:
                     status = history.get('status', {})
                     if status.get('status_str') == 'error':
@@ -343,7 +408,10 @@ class CloudQwenImage:
         required['width'][1]['default'] = 1024
         required['height'][1]['default'] = 1024
         required['negative_prompt'] = ('STRING', {'multiline': True, 'default': ''})
-        return {'required': required, 'optional': {'reference_image': ('IMAGE',)},
+        return {'required': required, 'optional': {
+                    **{f'reference_image{("_" + str(index)) if index > 1 else ""}': ('IMAGE',)
+                       for index in range(1, 17)},
+                },
                 'hidden': {'unique_id': 'UNIQUE_ID'}}
 
     RETURN_TYPES = ('IMAGE', 'STRING')
@@ -352,9 +420,16 @@ class CloudQwenImage:
     CATEGORY = 'Cloud GPU Studio'
     OUTPUT_NODE = True
 
-    def generate(self, prompt, seed, steps, width, height, negative_prompt='', reference_image=None, unique_id=None):
+    def generate(self, prompt, seed, steps, width, height, negative_prompt='',
+                 reference_image=None, unique_id=None, **references):
         client = RemoteClient()
-        graph = qwen_graph(prompt, negative_prompt, seed, steps, width, height, client.upload(reference_image))
+        uploaded = []
+        images = [reference_image] + [references.get(f'reference_image_{index}')
+                                      for index in range(2, 17)]
+        for image in images:
+            if image is not None:
+                uploaded.append(client.upload(image))
+        graph = qwen_graph(prompt, negative_prompt, seed, steps, width, height, uploaded)
         dest, saved = client.run(graph, '.png', steps, unique_id)
         with Image.open(dest) as image:
             tensor = torch.from_numpy(np.asarray(image.convert('RGB')).astype(np.float32) / 255.0)[None]
@@ -402,19 +477,23 @@ class CloudH3Video:
     def generate(self, prompt, seed, steps, width, height, frames, lora_strength=0.0,
                  first_frame=None, unique_id=None, **references):
         client = RemoteClient()
+        negative_prompt = references.pop('negative_prompt', '')
+        negative_cfg = references.pop('negative_cfg', 2.0)
         images = [first_frame] + [references.get(f'reference_{index}') for index in range(2, 10)]
         if video_mode() == 'ref2va':
             if lora_strength > 0:
                 raise ValueError('当前 LoRA 仅用于 FL2VA；Ref2VA 模式请将 LoRA 强度设为 0。')
             uploaded = [client.upload(image, reference_size=(width, height))
                         for image in images if image is not None]
-            graph = h3_reference_graph(prompt, seed, steps, width, height, frames, uploaded)
+            graph = h3_reference_graph(prompt, seed, steps, width, height, frames, uploaded,
+                                       negative_prompt=negative_prompt, negative_cfg=negative_cfg)
         else:
             if any(image is not None for image in images[1:]):
                 raise ValueError('多参考图需要先在桌面端下载 Ref2VA 主模型并切换模式。')
             graph = h3_graph(prompt, seed, steps, width, height, frames, client.upload(first_frame),
                              lora_strength)
-        dest, saved = client.run(graph, '.mp4', steps, unique_id)
+        effective_steps = 6 if graph['9']['class_type'] == 'ManualSigmas' else steps
+        dest, saved = client.run(graph, '.mp4', effective_steps, unique_id)
         return {'ui': {'images': [saved], 'animated': (True,)}, 'result': (InputImpl.VideoFromFile(str(dest)), str(dest))}
 
 
@@ -442,15 +521,22 @@ class CloudH3ReferenceVideo(CloudH3Video):
         required['frames'] = ('INT', {'default': 124, 'min': 5, 'max': 362, 'step': 17})
         required['reference_1'] = ('IMAGE',)
         optional = {f'reference_{index}': ('IMAGE',) for index in range(2, 10)}
+        optional['negative_prompt'] = ('STRING', {
+            'multiline': True, 'default': '',
+            'tooltip': '实验性 Ref2VA 负面引导。留空沿用原流程；启用会增加计算量，暂不叠加 Sol-Attn，不能保证排除指定内容。'})
+        optional['negative_cfg'] = ('FLOAT', {
+            'default': 2.0, 'min': 1.01, 'max': 5.0, 'step': 0.1,
+            'tooltip': '仅在填写 negative_prompt 后生效；建议从 2 开始。H3 是 CFG 蒸馏模型，高值可能损害画质。'})
         return {'required': required, 'optional': optional,
                 'hidden': {'unique_id': 'UNIQUE_ID'}}
 
     def generate(self, prompt, seed, steps, width, height, frames, reference_1,
-                 unique_id=None, **references):
+                 unique_id=None, negative_prompt='', negative_cfg=2.0, **references):
         if video_mode() != 'ref2va':
             raise ValueError('多图参考工作流需要先在桌面端切换到 Ref2VA 模式。')
         return super().generate(prompt, seed, steps, width, height, frames,
-                                0.0, reference_1, unique_id, **references)
+                                0.0, reference_1, unique_id, negative_prompt=negative_prompt,
+                                negative_cfg=negative_cfg, **references)
 
 
 NODE_CLASS_MAPPINGS = {'CloudQwenImage': CloudQwenImage, 'CloudH3Video': CloudH3Video,

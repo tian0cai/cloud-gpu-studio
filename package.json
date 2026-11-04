@@ -1,12 +1,13 @@
 {
   "name": "cloud-gpu-studio",
   "private": true,
-  "version": "0.1.1",
+  "version": "0.2.0",
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 1420",
     "build": "tsc --noEmit && vite build",
     "tauri": "tauri",
+    "app:build": "bash scripts/build-app.sh",
     "version:set": "node scripts/set-version.mjs",
     "release:check": "node scripts/check-release.mjs",
     "release:build": "bash scripts/build-release.sh",

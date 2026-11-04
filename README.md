@@ -33,6 +33,8 @@ The local bridge nodes appear under **Cloud GPU Studio** in ComfyUI. If an older
 
 Requirements for development: macOS, Node.js, Rust/Tauri build prerequisites, Python 3, Git, and SSH. The app can install ComfyUI at `~/ComfyUI` through its **Local ComfyUI** panel. This requires a Python 3.10–3.13 executable and downloads the official ComfyUI repository and its Python dependencies. Set `CLOUD_GPU_STUDIO_COMFYUI_DIR` if ComfyUI is elsewhere. Updates use `git pull --ff-only` and stop if tracked ComfyUI files have local edits. The bridge node is linked into `custom_nodes` by the installer.
 
+On macOS, double-click `build.command` in Finder to build a local `.app` and `.dmg`, or run `npm run app:build` from a terminal. The script checks Xcode Command Line Tools and installs the standard stable Rust toolchain with official rustup when needed. This local build does not require the maintainer's updater signing key and therefore does not create signed updater artifacts; use `npm run release:build` for maintainer release builds.
+
 ```sh
 npm install
 npm run tauri dev
@@ -66,6 +68,8 @@ The `preset` value is `h3` or `qwen`; omit the optional `lora` field when not us
 
 The model selectors describe the deployed cloud files; use the matching Cloud bridge node in a ComfyUI workflow. A single-file SD/SDXL checkpoint uses **Cloud · Hugging Face Checkpoint**. H3 and Qwen Image 2.1 use their respective Cloud nodes. Importing a component pack does not automatically make unrelated model architectures compatible with those nodes.
 
+Experimental Ref2VA negative guidance is available as an optional node setting. See [usage, compatibility and validation limits](docs/H3_NEGATIVE_GUIDANCE.md).
+
 ## Repository safety
 
 The entire `work/` directory, application bundles, build outputs, and dependencies are ignored by Git. API keys and SSH keys are never packaged into the application. Do not add credentials or personal output files elsewhere in the source tree. Before publishing a fork, review the staged files with `git diff --cached --name-only` and run a secret scan.
@@ -85,3 +89,5 @@ The app uses ad-hoc macOS signing in CI. A broadly distributed macOS app should 
 Copyright (C) 2026 tian0cai. The original Cloud GPU Studio application and its ComfyUI bridge node are licensed under [GNU GPL version 3 or later](LICENSE). You may use, modify, and sell the application. If you distribute a modified version, you must retain the applicable copyright and license notices, license the covered work under the GPL, and provide the corresponding source code to recipients. Private modifications need not be published. The GPL does not generally govern videos, images, or other output made with the app; model, service, and other third-party terms still apply. See [copyright and attribution](COPYRIGHT.md) and [third-party notices](THIRD-PARTY-NOTICES.md).
 
 Vultr searches Cloud GPU plans and single-GPU GH200 Bare Metal plans. Only plans that the API marks as on-demand deployable and available in a region are selectable. The current GH200 catalog price alone does not imply deployability. Vultr uses a GPU-enabled Ubuntu image with a plan-included disk of at least 160 GB. The app checks the selected plan in the selected region immediately before creation. Add a Vultr API key in Accounts before querying offers. Live provisioning requires a Vultr account with GPU quota and available credit. Vultr machines are deleted only when both their instance ID and unique app-created label match the local deployment record; other Vultr instances are never selected for deletion. If Vultr offers only 48 GB single GPUs, the app explains why the current 80 GB model preset has no eligible host.
+
+Optional Pika H3 Flex six-step adapters: see [setup and validation limits](docs/PIKA_H3_FLEX.md).

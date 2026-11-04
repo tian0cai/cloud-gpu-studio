@@ -101,7 +101,7 @@
 .offer-card{border:1px solid #363349;background:#191a27;border-radius:13px;padding:21px 24px}
 .offer-card .section-head{align-items:center}
 .offer-count{font-size:11px!important;color:#ba9cf1!important;border:1px solid #504267;border-radius:999px;padding:6px 10px}
-.offer-controls{display:grid;grid-template-columns:minmax(150px,.8fr) minmax(190px,1.4fr) auto;align-items:end;gap:12px;margin-top:18px}
+.offer-controls{display:grid;grid-template-columns:minmax(130px,.8fr) minmax(150px,1fr) minmax(150px,1fr) auto;align-items:end;gap:12px;margin-top:18px}
 .offer-controls label{display:flex;flex-direction:column;gap:7px;color:#9c9eb5;font-size:11px}
 .offer-controls input,.offer-controls select{height:38px;width:100%;min-width:0;border:1px solid #414258;border-radius:8px;background:#10111b;color:#e8e8f2;padding:0 11px;font:12px Inter,-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif}
 .offer-controls button{height:38px;border:1px solid #8163b6;border-radius:8px;background:#5c4391;color:#f5edff;padding:0 15px;font-size:11px;font-weight:700;white-space:nowrap}

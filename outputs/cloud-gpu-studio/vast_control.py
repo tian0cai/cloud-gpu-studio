@@ -6,7 +6,7 @@ import sys
 import time
 from pathlib import Path
 
-from app_config import BASE, WORK, SECRETS, manifest
+from app_config import BASE, WORK, SECRETS, manifest, positive_finite
 
 STATE = WORK / 'vast-deployment.json'
 DEPLOYABLE = Path(__file__).resolve().parent
@@ -148,7 +148,10 @@ def list_offers():
     return [{'id': str(item['id']), 'gpu': item['gpu_name'],
              'price': estimated_hourly(item), 'location': str(item.get('geolocation') or item.get('hostname') or 'Vast.ai'),
              'vramGb': round(float(item['gpu_ram']) / 1000, 1),
-             'reliability': round(float(item.get('reliability2') or item.get('reliability') or 0) * 100, 1)}
+             'reliability': round(float(item.get('reliability2') or item.get('reliability') or 0) * 100, 1),
+             'networkDownMbps': positive_finite(item.get('inet_down')),
+             'networkUpMbps': positive_finite(item.get('inet_up')),
+             'networkKind': 'benchmark'}
             for item in visible]
 
 
@@ -220,6 +223,7 @@ def upload_setup(info, manifest_path):
     subprocess.run(ssh_command(info, 'mkdir -p /workspace/bootstrap /workspace/logs'), check=True)
     subprocess.run(['scp', *info['options'], '-P', info['port'],
                     str(DEPLOYABLE / 'setup_remote.sh'), str(DEPLOYABLE / 'download_models.py'),
+                    str(DEPLOYABLE / 'h3_negative_compat.py'),
                     info['host'] + ':/workspace/bootstrap/'], check=True)
     subprocess.run(['scp', *info['options'], '-P', info['port'], str(manifest_path),
                     info['host'] + ':/workspace/bootstrap/models.lock.json'], check=True)

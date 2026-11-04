@@ -109,6 +109,34 @@ class ModelPlanTests(unittest.TestCase):
         self.config.write({**settings, 'video_mode': 'fl2va'})
         self.assertTrue(self.config.public_settings()['fl2va_ready'])
 
+    def test_pika_is_opt_in_and_only_downloads_matching_adapter(self):
+        self.selected('qwen', 'h3')
+        self.assertFalse(any('pika' in f['filename'] for f in
+                             json.loads(self.config.manifest().read_text())['files']))
+        for mode in ('fl2va', 'ref2va'):
+            self.config.write({**self.config.read(), 'h3_sampling': 'pika-flex', 'video_mode': mode})
+            files = json.loads(self.config.manifest().read_text())['files']
+            adapters = [f for f in files if 'pika' in f['filename']]
+            self.assertEqual(len(adapters), 1)
+            self.assertIn(mode, adapters[0]['filename'])
+            self.config.validate_file(adapters[0])
+            self.assertEqual(adapters[0]['size'], 1956172304)
+
+    def test_pika_is_not_downloaded_without_video_and_settings_are_validated(self):
+        self.config.write({**self.config.read(), 'video_model': 'none', 'h3_sampling': 'pika-flex'})
+        self.assertFalse(any('pika' in f['filename'] for f in
+                             json.loads(self.config.manifest().read_text())['files']))
+        with self.assertRaisesRegex(ValueError, 'sampling'):
+            self.config.write({**self.config.read(), 'h3_sampling': 'unsupported'})
+
+    def test_pika_plan_cannot_change_under_an_existing_machine(self):
+        self.selected('qwen', 'h3')
+        (self.work / 'active-provider.json').write_text('{"provider":"vast"}')
+        (self.work / 'vast-deployment.json').write_text('{"id":123}')
+        (self.work / 'fl2va-ready.json').write_text('{"provider":"vast","id":"123"}')
+        with self.assertRaisesRegex(ValueError, 'Delete the current'):
+            self.config.write({**self.config.read(), 'h3_sampling': 'pika-flex'})
+
 
 if __name__ == '__main__':
     unittest.main()

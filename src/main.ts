@@ -21,7 +21,7 @@ type ModelFile = { repo: string; revision: string; filename: string; destination
 type ImageModel = 'qwen' | 'local-qwen' | 'checkpoint' | 'none';
 type VideoModel = 'h3' | 'local-h3' | 'none';
 type LocalPack = { ready: true; image: Record<string, string>; video: Record<string, string>; urls: Record<'qwen' | 'h3', Record<string, string>>; size_gb: number } | { ready: false; error: string };
-type Settings = { provider: 'runpod' | 'vast' | 'vultr'; image_model: ImageModel; video_model: VideoModel; video_mode: 'fl2va' | 'ref2va'; h3_attention: 'standard' | 'sol-attn'; ref2va_ready: boolean; fl2va_ready: boolean; custom_model: ModelFile | null; local_models_available: boolean; local_pack: LocalPack; keys: Record<'runpod' | 'vast' | 'vultr', boolean> };
+type Settings = { provider: 'runpod' | 'vast' | 'vultr'; image_model: ImageModel; video_model: VideoModel; video_mode: 'fl2va' | 'ref2va'; h3_attention: 'standard' | 'sol-attn'; h3_sampling: 'standard' | 'pika-flex'; ref2va_ready: boolean; fl2va_ready: boolean; custom_model: ModelFile | null; local_models_available: boolean; local_pack: LocalPack; keys: Record<'runpod' | 'vast' | 'vultr', boolean> };
 type Progress = {
   phase: string;
   message: string;
@@ -30,7 +30,7 @@ type Progress = {
   level: 'info' | 'success' | 'error';
 };
 type LocalComfy = { path: string; installed: boolean; python_ready: boolean; bridge_ready: boolean; git_ready: boolean; version: string | null; update_available: boolean | null; error: string | null };
-type GpuOffer = { id: string; gpu: string; price: number; location: string; vramGb: number; reliability: number | null };
+type GpuOffer = { id: string; gpu: string; price: number; location: string; vramGb: number; reliability: number | null; networkDownMbps?: number | null; networkUpMbps?: number | null; networkKind?: 'benchmark' | 'minimum' | 'unavailable'; transferGb?: number | null };
 type HostMetrics = { online: boolean; message?: string; cpuPercent?: number | null; gpuPercent?: number | null; ramUsedGb?: number | null; ramTotalGb?: number | null; vramUsedGb?: number | null; vramTotalGb?: number | null };
 type IdleGuard = { enabled: boolean; phase: 'off' | 'waiting' | 'idle' | 'warning'; secondsRemaining: number | null };
 
@@ -59,13 +59,14 @@ app.innerHTML = `
             <div class="pack-editor"><div><strong>图片 · Qwen 架构</strong><label>主模型<input data-pack-kind="qwen" data-pack-role="unet" type="url" placeholder="Hugging Face 文件链接"></label><label>文本编码器<input data-pack-kind="qwen" data-pack-role="clip" type="url" placeholder="Hugging Face 文件链接"></label><label>VAE<input data-pack-kind="qwen" data-pack-role="vae" type="url" placeholder="Hugging Face 文件链接"></label></div>
             <div><strong>视频 · H3 FL2VA 架构</strong><label>主模型<input data-pack-kind="h3" data-pack-role="unet" type="url" placeholder="Hugging Face 文件链接"></label><label>文本编码器<input data-pack-kind="h3" data-pack-role="clip" type="url" placeholder="Hugging Face 文件链接"></label><label>视频 VAE<input data-pack-kind="h3" data-pack-role="video_vae" type="url" placeholder="Hugging Face 文件链接"></label><label>音频 VAE<input data-pack-kind="h3" data-pack-role="audio_vae" type="url" placeholder="Hugging Face 文件链接"></label><label>LoRA（可选）<input data-pack-kind="h3" data-pack-role="lora" type="url" placeholder="可留空"></label></div></div>
             <div class="pack-actions"><button id="save-pack" type="button">检查并保存组件包</button><span id="pack-status">每个链接会锁定版本、大小与 SHA-256；只支持上述两种节点架构。</span></div><p>组件包保存在本机受限目录，不会写入公共仓库。多参考模式使用独立的 Ref2VA 主模型；现有 H3 文本编码器和 VAE 会复用，LoRA 需另行验证适配。</p></details>
+          <div class="attention-actions"><label>H3 采样方案<select id="h3-sampling"><option value="standard">标准（使用节点 steps）</option><option value="pika-flex">Pika H3 Flex（六步，实验）</option></select></label><small>Pika 方案按模式下载约 1.96 GB 官方 LoRA；固定六步，可选 Sol-Attn，不支持叠加负面引导或自定义 LoRA。保存后在新机器生效。</small></div>
           <div class="config-actions"><button id="save-config" type="button">保存模型方案</button><span id="config-message">选择会在下一次新建机器时生效。</span></div>
           <div class="mode-panel"><div><strong>H3 视频模式</strong><small id="mode-state">多参考 Ref2VA 已启用</small></div><div class="mode-actions"><button id="download-ref2va" type="button">下载多参考模型</button><button id="switch-ref2va" type="button">切换到多参考</button><button id="download-fl2va" type="button">下载首帧模型</button><button id="switch-fl2va" type="button">切回首帧模式</button></div><small id="mode-progress">新机器优先下载 Ref2VA；首帧 FL2VA 可在机器启动后按需下载。</small><div class="attention-actions"><label>H3 注意力加速<select id="h3-attention"><option value="standard">标准（画质优先）</option><option value="sol-attn">Sol-Attn（实验）</option></select></label><button id="save-h3-attention" type="button">应用到下一次生成</button><small id="attention-status">不会改变现有工作流；Sol-Attn 需要云端 CUDA 算子支持。</small></div></div>
           <p class="config-footnote">RunPod 使用 160 GB 工作空间，Vast.ai 申请 180 GB 磁盘；Vultr 使用方案自带、至少 160 GB 的磁盘。筛选至少 80 GB 显存的单卡；不会按金额或运行时间强制删除正在执行任务的机器。报价筛选可留空；请留意小时价格和账户余额。</p>
         </div>
         <div class="offer-card"><div class="section-head"><div><div class="eyebrow">LIVE GPU MARKET</div><h3>选择显卡与价格</h3></div><span id="offer-count" class="offer-count">尚未查询</span></div>
           <div class="provider-row"><label>云平台<select id="provider"><option value="runpod">RunPod</option><option value="vast">Vast.ai</option><option value="vultr">Vultr</option></select></label><small id="provider-message" role="status">切换平台后自动保存，再查询该平台报价。</small></div>
-          <div class="offer-controls"><label>每小时价格筛选（美元，可留空）<input id="max-price" type="number" min="0.001" step="0.001" placeholder="不限"></label><label>显卡型号<select id="gpu-filter"><option value="">全部兼容型号</option></select></label><button id="query-offers" type="button">查询实时报价</button></div>
+          <div class="offer-controls"><label>每小时价格筛选（美元，可留空）<input id="max-price" type="number" min="0.001" step="0.001" placeholder="不限"></label><label>显卡型号<select id="gpu-filter"><option value="">全部兼容型号</option></select></label><label>排序<select id="offer-sort"><option value="price">价格从低到高</option><option value="download">下载带宽从高到低</option></select></label><button id="query-offers" type="button">查询实时报价</button></div>
           <p id="offer-message" class="offer-message">选择平台并保存模型方案后查询报价，再选择一台机器；启动时会重新核对库存和价格。</p><div id="gpu-offers" class="offer-list"></div>
         </div>
         <div class="hero">
@@ -373,7 +374,7 @@ function updateControls() {
   el<HTMLInputElement>('max-price').disabled = locked || queryingOffers;
   el<HTMLSelectElement>('gpu-filter').disabled = locked || queryingOffers || offers.length === 0;
   document.querySelectorAll<HTMLButtonElement>('.offer-option').forEach(button => { button.disabled = locked || queryingOffers; });
-  for (const id of ['provider', 'image-model', 'video-model', 'model-url', 'inspect-model', 'save-config']) {
+  for (const id of ['provider', 'image-model', 'video-model', 'h3-sampling', 'model-url', 'inspect-model', 'save-config']) {
     (el<HTMLInputElement | HTMLButtonElement | HTMLSelectElement>(id)).disabled = locked || providerSaving;
   }
   for (const provider of ['runpod', 'vast', 'vultr']) {
@@ -496,7 +497,9 @@ function renderSettings(settings: Settings) {
     : '当前平台尚未配置 API Key，请到账户设置保存。';
   imageSelect.value = settings.image_model;
   videoSelect.value = settings.video_model;
+  el<HTMLSelectElement>('h3-sampling').value = settings.h3_sampling || 'standard';
   el<HTMLSelectElement>('h3-attention').value = settings.h3_attention;
+  el<HTMLElement>('attention-status').textContent = '不会改变现有工作流；Sol-Attn 需要云端 CUDA 算子支持。';
   el<HTMLElement>('mode-state').textContent = settings.video_mode === 'ref2va'
     ? '多参考 Ref2VA 已启用' : '首帧 / 尾帧 FL2VA 已启用';
   if (!ref2vaBusy) el<HTMLElement>('mode-progress').textContent = settings.video_mode === 'ref2va'
@@ -545,7 +548,9 @@ function clearOffers(message: string) {
 
 function renderOffers() {
   const filter = el<HTMLSelectElement>('gpu-filter').value;
-  const visible = offers.filter(offer => !filter || offer.gpu === filter);
+  const byDownload = el<HTMLSelectElement>('offer-sort').value === 'download';
+  const visible = offers.filter(offer => !filter || offer.gpu === filter).sort((a, b) =>
+    (byDownload ? (b.networkDownMbps || 0) - (a.networkDownMbps || 0) : 0) || a.price - b.price);
   el<HTMLElement>('offer-count').textContent = `${visible.length} 台可选`;
   const list = el<HTMLDivElement>('gpu-offers');
   list.replaceChildren(...visible.map(offer => {
@@ -559,7 +564,12 @@ function renderOffers() {
     price.textContent = `$${offer.price.toFixed(3)}/小时`;
     const details = document.createElement('small');
     details.textContent = `${offer.location} · ${offer.vramGb} GB 显存${offer.reliability === null ? '' : ` · 可靠度 ${offer.reliability}%`}`;
-    button.append(heading, price, details);
+    const network = document.createElement('small');
+    const speed = (value?: number | null) => value && Number.isFinite(value) && value > 0 ? `${value.toFixed(0)} Mbps` : '未提供';
+    const source = offer.networkKind === 'benchmark' ? '平台测速' : offer.networkKind === 'minimum' ? '报价下限' : '带宽';
+    network.textContent = `${source} · ↓ ${speed(offer.networkDownMbps)} · ↑ ${speed(offer.networkUpMbps)}${offer.transferGb ? ` · 月流量 ${offer.transferGb} GB` : ''}`;
+    network.title = '平台数据不代表 Hugging Face 实际下载速度；Mbps ÷ 8 约为 MB/s。月流量是额度，不是速度。';
+    button.append(heading, price, details, network);
     button.disabled = operating || Boolean(latestStatus?.busy) || Boolean(latestStatus?.podId);
     button.addEventListener('click', () => {
       selectedOffer = offer;
@@ -718,6 +728,7 @@ launch.addEventListener('click', async () => {
   catch (error) { operating = false; setProgress({ phase: 'error', message: String(error), percent: 0, modelPercent: null, level: 'error' }); updateControls(); }
 });
 
+el<HTMLSelectElement>('offer-sort').addEventListener('change', renderOffers);
 el<HTMLButtonElement>('query-offers').addEventListener('click', () => { void fetchOffers(); });
 el<HTMLInputElement>('max-price').addEventListener('input', () => clearOffers('价格上限已更改，请重新查询报价。'));
 el<HTMLSelectElement>('gpu-filter').addEventListener('change', () => {
@@ -818,7 +829,7 @@ providerSelect.addEventListener('change', async () => {
     const settings = await invoke<Settings>('save_settings', { settings: {
       provider: nextProvider, image_model: previous.image_model,
       video_model: previous.video_model, video_mode: previous.video_mode,
-      h3_attention: previous.h3_attention, custom_model: previous.custom_model,
+      h3_sampling: previous.h3_sampling || 'standard', h3_attention: previous.h3_attention, custom_model: previous.custom_model,
     } });
     savedSettings = settings;
     providerSelect.value = settings.provider;
@@ -838,6 +849,7 @@ providerSelect.addEventListener('change', async () => {
 });
 imageSelect.addEventListener('change', markDirty);
 videoSelect.addEventListener('change', markDirty);
+el<HTMLSelectElement>('h3-sampling').addEventListener('change', markDirty);
 document.querySelectorAll<HTMLInputElement>('[data-pack-kind]').forEach(input => input.addEventListener('input', () => {
   packDirty = true;
   el<HTMLElement>('pack-status').textContent = '组件链接已修改，请先检查并保存组件包。';
@@ -874,6 +886,7 @@ el<HTMLButtonElement>('save-config').addEventListener('click', async () => {
     const settings = await invoke<Settings>('save_settings', { settings: {
       provider: savedSettings?.provider || providerSelect.value, image_model, video_model,
       video_mode: savedSettings?.video_mode || 'ref2va',
+      h3_sampling: el<HTMLSelectElement>('h3-sampling').value,
       h3_attention: savedSettings?.h3_attention || 'standard',
       custom_model: image_model === 'checkpoint' ? inspectedModel : null,
     } });
@@ -890,6 +903,7 @@ async function switchVideoMode(mode: 'fl2va' | 'ref2va') {
     const settings = await invoke<Settings>('save_settings', { settings: {
       provider: savedSettings.provider, image_model: savedSettings.image_model,
       video_model: savedSettings.video_model, video_mode: mode,
+      h3_sampling: savedSettings.h3_sampling || 'standard',
       h3_attention: savedSettings.h3_attention,
       custom_model: savedSettings.custom_model,
     } });
@@ -908,6 +922,7 @@ el<HTMLButtonElement>('save-h3-attention').addEventListener('click', async () =>
     const settings = await invoke<Settings>('save_settings', { settings: {
       provider: savedSettings.provider, image_model: savedSettings.image_model,
       video_model: savedSettings.video_model, video_mode: savedSettings.video_mode,
+      h3_sampling: savedSettings.h3_sampling || 'standard',
       h3_attention: el<HTMLSelectElement>('h3-attention').value,
       custom_model: savedSettings.custom_model,
     } });

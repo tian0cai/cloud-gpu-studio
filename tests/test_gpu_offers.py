@@ -49,7 +49,7 @@ class GpuOfferTests(unittest.TestCase):
             if 'dataCenters' in query:
                 return {'dataCenters': [{'id': 'DC-1'}, {'id': 'DC-2'}]}
             if 'q0:' in query:
-                return {'q0': [{'lowestPrice': {'uninterruptablePrice': 1.79, 'stockStatus': 'High'}}],
+                return {'q0': [{'lowestPrice': {'uninterruptablePrice': 1.79, 'stockStatus': 'High', 'minDownload': 1000, 'minUpload': 500}}],
                         'q1': [{'lowestPrice': {'uninterruptablePrice': 2.2, 'stockStatus': 'High'}}]}
             return {'gpuTypes': [{'id': 'NVIDIA A100 80GB PCIe', 'memoryInGb': 80,
                                   'lowestPrice': {'uninterruptablePrice': 1.79}}]}
@@ -58,8 +58,23 @@ class GpuOfferTests(unittest.TestCase):
         self.assertEqual(len(catalog), 1)
         self.assertEqual(catalog[0]['id'], 'NVIDIA A100 80GB PCIe|DC-1')
         self.assertEqual(catalog[0]['price'], 1.79)
+        self.assertEqual(catalog[0]['networkDownMbps'], 1000)
+        self.assertEqual(catalog[0]['networkUpMbps'], 500)
+        self.assertEqual(catalog[0]['networkKind'], 'minimum')
         with patch.object(runpod_control, 'gql', side_effect=fake_gql):
             self.assertEqual(len(runpod_control.offer_catalog(None)), 2)
+
+    def test_vast_bandwidth_is_preserved_in_mbps_and_invalid_data_is_unknown(self):
+        base = {'id': 1, 'gpu_name': 'H100', 'gpu_ram': 81920, 'dph_total': 2.0,
+                'reliability2': .99, 'inet_down': 1600, 'inet_up': '800'}
+        with patch.object(vast_control, 'eligible_offers', return_value=[base]), \
+             patch.object(vast_control, 'selected_price_limit', return_value=None):
+            row = vast_control.list_offers()[0]
+        self.assertEqual(row['networkDownMbps'], 1600)
+        self.assertEqual(row['networkUpMbps'], 800)
+        self.assertEqual(row['networkKind'], 'benchmark')
+        for invalid in (None, 0, -1, float('nan'), float('inf'), 'unknown', True):
+            self.assertIsNone(vast_control.positive_finite(invalid))
 
     def test_stale_vast_selection_never_creates_another_offer(self):
         with patch.dict(os.environ, {'CLOUD_GPU_STUDIO_OFFER_ID': 'missing'}), \

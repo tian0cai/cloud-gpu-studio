@@ -1,0 +1,22 @@
+{
+  "files": [
+    {
+      "preset": "h3-pika-flex",
+      "repo": "Comfy-Org/MiniMax-H3",
+      "revision": "912b6e38b2092ec4d2e86d24183e0d59ea059d48",
+      "filename": "loras/pika_h3_flex_fl2va_v1_bf16.safetensors",
+      "destination": "loras/pika_h3_flex_fl2va_v1_bf16.safetensors",
+      "size": 1956172304,
+      "sha256": "cc5453aeecd6189468409003fe4cf1b57e52ff3a830a0a154b87decbe07358b7"
+    },
+    {
+      "preset": "h3-pika-flex",
+      "repo": "Comfy-Org/MiniMax-H3",
+      "revision": "912b6e38b2092ec4d2e86d24183e0d59ea059d48",
+      "filename": "loras/pika_h3_flex_ref2va_v1_bf16.safetensors",
+      "destination": "loras/pika_h3_flex_ref2va_v1_bf16.safetensors",
+      "size": 1956172304,
+      "sha256": "de3745ceb7d8d5c20898dd8fa3a05f1c0b00089ccd55297b2a8bab95c766b0e0"
+    }
+  ]
+}

@@ -1,6 +1,11 @@
 export type Language = 'zh-CN' | 'en-US';
 
 const english: Record<string, string> = {
+  '排序': 'Sort', '价格从低到高': 'Price: low to high', '下载带宽从高到低': 'Download bandwidth: high to low', '未提供': 'Not provided',
+  '平台数据不代表 Hugging Face 实际下载速度；Mbps ÷ 8 约为 MB/s。月流量是额度，不是速度。': 'Provider figures do not guarantee Hugging Face download speed. Mbps / 8 is approximately MB/s. Monthly transfer is a quota, not speed.',
+  'Pika H3 Flex 当前使用标准注意力；Sol-Attn 设置在标准采样方案下生效。': 'Pika H3 Flex currently uses dense attention. Sol-Attn settings apply to the standard sampling preset.',
+  'H3 采样方案': 'H3 sampling preset', '标准（使用节点 steps）': 'Standard (node steps)', 'Pika H3 Flex（六步，实验）': 'Pika H3 Flex (six steps, experimental)',
+  'Pika 方案按模式下载约 1.96 GB 官方 LoRA；固定六步，可选 Sol-Attn，不支持叠加负面引导或自定义 LoRA。保存后在新机器生效。': 'Downloads a matching official LoRA (about 1.96 GB). Uses six fixed steps with optional Sol-Attn; negative guidance and additional custom LoRAs are not supported. Save for the next new machine.',
   '状态暂不可用 · 自动重试中': 'Status temporarily unavailable · retrying',
   '云端状态读取已恢复。': 'Cloud status is available again.',
   'H3 注意力加速': 'H3 attention acceleration', '标准（画质优先）': 'Standard (quality first)', 'Sol-Attn（实验）': 'Sol-Attn (experimental)', '应用到下一次生成': 'Apply to next generation', '不会改变现有工作流；Sol-Attn 需要云端 CUDA 算子支持。': 'Keeps the current workflow; Sol-Attn needs a compatible cloud CUDA kernel.', 'Sol-Attn 已启用；下一次 H3 任务生效。请比较速度和参考图一致性。': 'Sol-Attn is on for the next H3 job. Compare speed and reference fidelity.', '标准注意力已启用；下一次 H3 任务生效。': 'Standard attention is on for the next H3 job.',
@@ -41,6 +46,9 @@ let observer: MutationObserver | undefined;
 function translate(source: string): string {
   if (english[source]) return english[source];
   const patterns: Array<[RegExp, (...groups: string[]) => string]> = [
+    [/^平台测速 · (.+)$/, details => `Provider benchmark · ${details.replaceAll('未提供', 'Not provided')}`],
+    [/^报价下限 · (.+)$/, details => `Quote minimum · ${details.replaceAll('未提供', 'Not provided')}`],
+    [/^带宽 · (.+)$/, details => `Bandwidth · ${details.replaceAll('未提供', 'Not provided').replace('月流量', 'Monthly transfer')}`],
     [/^(\d+) 台可选$/, n => `${n} available`],
     [/^模型数据下载：(\d+)%$/, n => `Model download: ${n}%`],
     [/^正在查询 (.+) 的实时库存和价格…$/, provider => `Querying live ${provider} stock and prices…`],

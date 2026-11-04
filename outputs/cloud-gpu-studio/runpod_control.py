@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 from runpod_api import gql, request
-from app_config import BASE, WORK, SECRETS, manifest
+from app_config import BASE, WORK, SECRETS, manifest, positive_finite
 
 STATE = WORK / 'deployment.json'
 DEPLOYABLE = Path(__file__).resolve().parent
@@ -167,7 +167,7 @@ def offer_catalog(max_hourly):
                           + json.dumps(dc) + ', minMemoryInGb: 96, supportPublicIp: true, '
                           + 'minDisk: ' + str(TOTAL_DISK_GB)
                           + ', minVcpuCount: ' + str(MIN_VCPU_COUNT) + '}) '
-                          + '{ uninterruptablePrice stockStatus } }')
+                          + '{ uninterruptablePrice stockStatus minDownload minUpload } }')
         result = gql('query { ' + ' '.join(fields) + ' }')
         for index, (gpu, dc) in enumerate(batch):
             rows = result.get('q' + str(index)) or []
@@ -178,7 +178,10 @@ def offer_catalog(max_hourly):
                     and quote.get('stockStatus') not in (None, 'None')):
                 found.append({'id': gpu['id'] + '|' + dc, 'gpu': gpu['id'],
                               'price': float(price), 'location': dc,
-                              'vramGb': float(gpu['memoryInGb']), 'reliability': None})
+                              'vramGb': float(gpu['memoryInGb']), 'reliability': None,
+                              'networkDownMbps': positive_finite(quote.get('minDownload')),
+                              'networkUpMbps': positive_finite(quote.get('minUpload')),
+                              'networkKind': 'minimum'})
     found.sort(key=lambda item: (item['price'], item['gpu'], item['location']))
     visible = found[:100]
     visible_models = {item['gpu'] for item in visible}
@@ -263,6 +266,7 @@ def start():
         subprocess.run(ssh_command(info, 'mkdir -p /workspace/bootstrap'), check=True)
         scp = ['scp', *info['options'], '-P', info['port'],
                str(DEPLOYABLE / 'setup_remote.sh'), str(DEPLOYABLE / 'download_models.py'),
+                    str(DEPLOYABLE / 'h3_negative_compat.py'),
                info['host'] + ':/workspace/bootstrap/']
         subprocess.run(scp, check=True)
         subprocess.run(['scp', *info['options'], '-P', info['port'], str(selected_manifest),
@@ -301,6 +305,7 @@ def resume():
     subprocess.run(ssh_command(info, 'mkdir -p /workspace/bootstrap'), check=True)
     subprocess.run(['scp', *info['options'], '-P', info['port'],
                     str(DEPLOYABLE / 'setup_remote.sh'), str(DEPLOYABLE / 'download_models.py'),
+                    str(DEPLOYABLE / 'h3_negative_compat.py'),
                     info['host'] + ':/workspace/bootstrap/'], check=True)
     subprocess.run(['scp', *info['options'], '-P', info['port'], str(selected_manifest),
                     info['host'] + ':/workspace/bootstrap/models.lock.json'], check=True)

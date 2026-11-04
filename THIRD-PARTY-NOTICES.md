@@ -11,6 +11,7 @@ Cloud GPU Studio's application license does **not** change the terms of third-pa
 | [TypeScript](https://github.com/microsoft/TypeScript) | Frontend compiler / 前端编译器 | Apache-2.0 |
 | [ComfyUI](https://github.com/Comfy-Org/ComfyUI) | Installed separately from its official repository at user request / 用户操作时从官方仓库独立安装 | GPL-3.0; its source and notices are supplied by its own repository / 自身仓库提供源码与许可声明 |
 | Hugging Face model files, including Qwen Image and MiniMax H3 | Downloaded on deployment; not included here / 部署时下载，本仓库不分发 | Per-model license and usage terms / 分别遵守各模型许可及使用条件 |
+| [Pika H3 Flex](https://huggingface.co/Pika-Labs/Pika-H3-Flex) | Optional mode-specific LoRA downloaded separately; official ComfyUI workflows inform sampling configuration / 可选 LoRA 独立下载，采样配置参考官方工作流 | MiniMax H3 Community License Agreement; weights are not bundled / 权重不随本应用分发 |
 | RunPod and Vast.ai | User-selected hosted services / 用户自选云服务 | Service terms and pricing / 各平台服务条款与计费规则 |
 
 The application bundle contains Cloud GPU Studio's GPL-licensed scripts and bridge node, public model manifests, and example workflows. It does not ship ComfyUI, Python packages, or model weights. During installation, the app can clone ComfyUI and link the bridge node into the installed ComfyUI. The project GPL does not change ComfyUI's own license or any model terms. A public binary release must include the corresponding source and applicable notices.

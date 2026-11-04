@@ -1,5 +1,6 @@
 """Local, user-editable provider and ComfyUI model settings."""
 import json
+import math
 import os
 import re
 import struct
@@ -12,13 +13,24 @@ WORK = Path(os.environ.get('CLOUD_GPU_STUDIO_WORK_DIR', BASE / 'work'))
 SETTINGS = WORK / 'app-settings.json'
 SECRETS = WORK / 'secrets'
 DEFAULT = {'provider': 'runpod', 'image_model': 'qwen', 'video_model': 'h3',
-           'video_mode': 'ref2va', 'h3_attention': 'standard', 'custom_model': None}
+           'video_mode': 'ref2va', 'h3_attention': 'standard',
+           'h3_sampling': 'standard', 'custom_model': None}
 KEY_FILES = {'runpod': 'runpod_api_key', 'vast': 'vast_api_key', 'vultr': 'vultr_api_key'}
 DEPLOYMENT_FILES = {'runpod': 'deployment.json', 'vast': 'vast-deployment.json',
                     'vultr': 'vultr-deployment.json'}
 MODEL_OVERRIDES = WORK / 'model-overrides.json'
 REF2VA_READY = WORK / 'ref2va-ready.json'
 FL2VA_READY = WORK / 'fl2va-ready.json'
+
+
+def positive_finite(value):
+    if isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+        return number if math.isfinite(number) and number > 0 else None
+    except (TypeError, ValueError):
+        return None
 
 
 def model_ready(marker_path):
@@ -154,6 +166,8 @@ def write(value):
         raise ValueError('Unsupported video model.')
     if value.get('video_mode', DEFAULT['video_mode']) not in ('fl2va', 'ref2va'):
         raise ValueError('Unsupported H3 video mode.')
+    if value.get('h3_sampling', DEFAULT['h3_sampling']) not in ('standard', 'pika-flex'):
+        raise ValueError('Unsupported H3 sampling preset.')
     if value.get('h3_attention', DEFAULT['h3_attention']) not in ('standard', 'sol-attn'):
         raise ValueError('Unsupported H3 attention mode.')
     if value.get('video_mode') == 'ref2va' and (WORK / 'active-provider.json').exists() and not ref2va_ready():
@@ -172,7 +186,7 @@ def write(value):
         validate_local_pack()
     active = WORK / 'active-provider.json'
     if active.exists() and any(value.get(field) != read().get(field)
-                               for field in ('provider', 'image_model', 'video_model', 'custom_model')):
+                               for field in ('provider', 'image_model', 'video_model', 'custom_model', 'h3_sampling')):
         raise ValueError('Delete the current cloud machine before changing provider or model.')
     WORK.mkdir(parents=True, exist_ok=True)
     os.chmod(WORK, 0o700)
@@ -309,6 +323,14 @@ def save_pack(urls):
     return public_settings()
 
 
+def pika_files(mode):
+    if mode not in ('fl2va', 'ref2va'):
+        raise ValueError('Unsupported Pika H3 Flex mode.')
+    files = json.loads((Path(__file__).parent / 'pika-flex.lock.json').read_text())['files']
+    return [item for item in files if Path(item['filename']).name ==
+            f'pika_h3_flex_{mode}_v1_bf16.safetensors']
+
+
 def manifest():
     settings = read()
     official = json.loads((Path(__file__).parent / 'models.lock.json').read_text())['files']
@@ -330,6 +352,8 @@ def manifest():
                     item['destination'].startswith('diffusion_models/')
                     or item['destination'].startswith('loras/'))]
             files.extend(selected)
+    if settings['video_model'] != 'none' and settings['h3_sampling'] == 'pika-flex':
+        files.extend(pika_files(settings['video_mode']))
     if not files:
         raise ValueError('The selected model preset has no files.')
     destinations = set()

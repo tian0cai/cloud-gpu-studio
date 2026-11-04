@@ -63,6 +63,44 @@ class H3ReferenceGraphTests(unittest.TestCase):
         self.assertEqual(graph['17']['class_type'], 'BlockSparseAttention')
         self.assertEqual({graph[str(index)]['class_type'] for index in range(20, 29)}, {'LoadImage'})
 
+    def test_pika_reference_uses_matching_adapter_and_released_schedule(self):
+        self.settings.write_text('{"h3_sampling":"pika-flex","h3_attention":"sol-attn"}')
+        self.addCleanup(self.settings.unlink)
+        graph = self.reference_graph('prompt', 1, 50, 768, 768, 124, ['one.png', 'two.png'])
+        self.assertEqual(graph['16']['inputs']['lora_name'],
+                         'pika_h3_flex_ref2va_v1_bf16.safetensors')
+        self.assertEqual(graph['16']['inputs']['strength_model'], 1.0)
+        self.assertEqual(graph['8']['inputs']['sampler_name'], 'lcm')
+        self.assertEqual(graph['9']['class_type'], 'ManualSigmas')
+        sigmas = [float(x) for x in graph['9']['inputs']['sigmas'].split(',')]
+        self.assertEqual(sigmas, [1.0, .972973, .923077, .8, .571429, .333333, 0.0])
+        self.assertEqual(graph['7']['inputs']['model'], ['17', 0])
+        self.assertEqual(graph['17']['inputs']['model'], ['16', 0])
+        self.assertNotIn('model', graph['9']['inputs'])
+        self.assertEqual(graph['7']['class_type'], 'BasicGuider')
+        self.assertEqual(graph['5']['inputs']['ref_images.ref_image_1'], ['21', 0])
+
+    def test_pika_does_not_silently_combine_untested_negative_guidance(self):
+        self.settings.write_text('{"h3_sampling":"pika-flex"}')
+        self.addCleanup(self.settings.unlink)
+        with self.assertRaisesRegex(ValueError, 'Pika H3 Flex'):
+            self.reference_graph('prompt', 1, 20, 768, 768, 124, ['one.png'],
+                                 negative_prompt='unwanted detail')
+
+    def test_pika_first_frame_has_its_own_adapter_and_no_reference_conditioning(self):
+        self.settings.write_text('{"h3_sampling":"pika-flex"}')
+        self.addCleanup(self.settings.unlink)
+        graph = self.reference_graph.__globals__['h3_graph']('prompt', 1, 20, 768, 768, 124, 'first.png')
+        self.assertEqual(graph['16']['inputs']['lora_name'],
+                         'pika_h3_flex_fl2va_v1_bf16.safetensors')
+        self.assertEqual(graph['5']['class_type'], 'MiniMaxH3ImageToVideo')
+        self.assertEqual(graph['5']['inputs']['first_frame'], ['15', 0])
+        self.assertNotIn('17', graph)
+        self.assertEqual(graph['7']['inputs']['model'], ['16', 0])
+        with self.assertRaises(ValueError):
+            self.reference_graph.__globals__['h3_graph']('prompt', 1, 20, 768, 768, 124,
+                                                         lora_strength=.5)
+
 
 if __name__ == '__main__':
     unittest.main()

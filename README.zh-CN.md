@@ -26,6 +26,8 @@ RunPod 新机器预留 160 GB 工作空间，Vast.ai 申请 180 GB 磁盘。Vast
 
 目前验证环境为 macOS。需要 Node.js、Rust/Tauri 构建工具、Python 3、Git 和 SSH。本地 ComfyUI 可通过应用安装在 `~/ComfyUI`；若安装在其他目录，可设置 `CLOUD_GPU_STUDIO_COMFYUI_DIR`。运行时配置保存在源码目录旁的 `work/`，安装版默认使用 `~/.cloud-gpu-studio/`；也可用 `CLOUD_GPU_STUDIO_WORK_DIR` 指定位置。上述运行目录不应提交到 Git。
 
+在 macOS Finder 中双击项目根目录的 `build.command`，即可构建本地 `.app` 和 `.dmg`；也可以在终端运行 `npm run app:build`。脚本会检查 Xcode Command Line Tools，并在缺少 Rust 时通过官方 rustup 安装标准 stable 工具链。此构建不需要维护者的更新签名私钥，因此不会生成用于自动更新的签名包；正式发布请使用 `npm run release:build`。
+
 ```sh
 npm ci
 npm run tauri dev
@@ -39,6 +41,8 @@ npm run tauri dev
 
 本地桥接节点位于 ComfyUI 的 **Cloud GPU Studio** 分类。H3 首帧和多参考采用不同主模型和工作流。Ref2VA 中 `first_frame` 是参考图 1，`reference_2` 到 `reference_9` 可以放后续参考图；提示词可使用 `<Picture 1>`、`<Picture 2>` 等指代。不要假设 FL2VA 的 LoRA 适配 Ref2VA。模板文件在 `outputs/cloud-gpu-studio/workflows/`。更多组件包字段及导入示例见 [English README](README.md#user-selected-model-files)。
 
+多图参考节点支持可选的实验性负面引导。详见[使用方式、兼容处理与验证范围](docs/H3_NEGATIVE_GUIDANCE.md)。
+
 ## 应用升级和发布
 
 安装版启动时检查 GitHub 上已公开的最新 Release。“账户设置 → 应用更新”也可手动检查并安装。更新包由 Tauri 验证签名；本地 ComfyUI 的更新按钮与桌面应用更新分开。
@@ -50,3 +54,5 @@ npm run tauri dev
 Copyright (C) 2026 tian0cai。Cloud GPU Studio 应用及其 ComfyUI 桥接节点的原创代码采用 [GNU GPL 第 3 版或后续版本](LICENSE)。可以使用、修改，也可以销售本应用；向他人分发修改版时，须保留适用的版权与许可声明，按 GPL 授权受其约束的作品，并向接收者提供对应源码。仅供自己使用的修改不必公开。GPL 通常不约束用应用生成的视频、图片等作品；模型、平台服务及其他第三方条款仍需遵守。详见[版权与来源说明](COPYRIGHT.md)和[第三方声明](THIRD-PARTY-NOTICES.md)。
 
 Vultr 同时查询 Cloud GPU 方案与单卡 GH200 Bare Metal 方案；只有 API 标记为可按需部署、且地区有库存的方案才允许选择。目录标价本身不代表当前可以部署。Vultr 使用平台 GPU 版 Ubuntu 镜像，筛选内置磁盘至少 160 GB 的方案。启动前再次核对所选地区的方案可用性。请先在“账户设置”保存 Vultr API Key；实际开机还需要 Vultr 账户具有 GPU 配额和可用额度。删除操作会同时核对本地记录的实例 ID 与应用创建的唯一云端标签，不会选择账户中的其他 Vultr 主机。如果当前只有 48 GB 单卡，应用会说明其不符合现有模型方案的 80 GB 要求。
+
+可选 Pika H3 Flex 六步 LoRA：[使用方法与验证范围](docs/PIKA_H3_FLEX.md)。

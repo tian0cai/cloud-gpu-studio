@@ -61,8 +61,20 @@ class BridgeReconnectTests(unittest.TestCase):
             return response
         client = object.__new__(self.RemoteClient)
         client.session = types.SimpleNamespace(request=request)
-        self.assertIs(client.request('GET', '/history/job'), response)
+        self.assertIs(client.request('GET', '/queue'), response)
         self.assertEqual(len(calls), 2)
+
+    def test_history_timeout_returns_promptly_so_cancel_is_not_blocked(self):
+        calls = []
+        def request(*args, **kwargs):
+            calls.append(kwargs)
+            raise self.Timeout()
+        client = object.__new__(self.RemoteClient)
+        client.session = types.SimpleNamespace(request=request)
+        with self.assertRaises(self.CloudConnectionError):
+            client.request('GET', '/history/job')
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0]['timeout'], (3, 8))
 
     def test_prompt_post_is_never_automatically_repeated(self):
         calls = []

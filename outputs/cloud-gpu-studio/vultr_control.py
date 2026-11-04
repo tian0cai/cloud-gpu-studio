@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import quote
 
-from app_config import BASE, WORK, SECRETS, manifest
+from app_config import BASE, WORK, SECRETS, manifest, positive_finite
 from vast_control import upload_setup, launch_setup, wait_for_setup
 
 API = 'https://api.vultr.com/v2/'
@@ -167,7 +167,10 @@ def eligible_offers(max_hourly=None):
             offers.append({'id': f"{plan['id']}@{region_id}", 'plan': plan['id'], 'kind': kind,
                            'region': region_id, 'gpu': gpu_name, 'price': price,
                            'location': str(region.get('city') or region_id),
-                           'vramGb': vram, 'diskGb': disk, 'reliability': None})
+                           'vramGb': vram, 'diskGb': disk, 'reliability': None,
+                           'networkDownMbps': None, 'networkUpMbps': None,
+                           'networkKind': 'unavailable',
+                           'transferGb': positive_finite(plan.get('bandwidth'))})
     return sorted(offers, key=lambda item: (item['price'], item['gpu'], item['region']))
 
 
